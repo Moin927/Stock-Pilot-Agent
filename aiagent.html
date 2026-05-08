@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StockPilot Inventory Manager (Google Sheets Sync)</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #3b82f6; /* Blue 500 */
+            --secondary-color: #10b981; /* Emerald 500 */
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6; /* Gray 100 */
+        }
+        .scrollable-content {
+            height: calc(100vh - 64px); /* Full height minus header height */
+            overflow-y: auto;
+        }
+        /* Custom scrollbar styling for better aesthetics */
+        .scrollable-content::-webkit-scrollbar {
+            width: 8px;
+        }
+        .scrollable-content::-webkit-scrollbar-thumb {
+            background-color: #d1d5db;
+            border-radius: 4px;
+        }
+        .scrollable-content::-webkit-scrollbar-thumb:hover {
+            background-color: #9ca3af;
+        }
+        /* Focus styles */
+        input:focus, button:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5); /* Primary color focus ring */
+        }
+
+        /* Chat Widget Specific Styles */
+        #chat-window {
+            height: 450px;
+            width: 320px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            transition: all 0.3s ease-in-out;
+        }
+        #chat-messages {
+            height: calc(100% - 112px); /* Header (48px) + Input (64px) */
+        }
+        .chat-bubble {
+            max-width: 80%;
+            padding: 8px 12px;
+            border-radius: 18px;
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+        .user-bubble {
+            background-color: var(--primary-color);
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+        .bot-bubble {
+            background-color: #e5e7eb; /* Gray 200 */
+            color: #1f2937; /* Gray 800 */
+            border-bottom-left-radius: 4px;
+        }
+    </style>
+</head>
+<body class="min-h-screen antialiased">
+
+    <!-- Main Container -->
+    <div id="app-container" class="flex flex-col min-h-screen">
+        
+        <!-- Header -->
+        <header class="bg-white shadow-md sticky top-0 z-10">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+                <h1 class="text-2xl font-bold text-gray-800">
+                    <span class="text-blue-600">Stock</span>Pilot
+                </h1>
+                <div class="text-sm text-gray-500 flex items-center space-x-2">
+                    <span id="storage-indicator" class="font-medium text-gray-600">Syncing with Google Sheets (via n8n)</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="flex-grow scrollable-content">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+                
+                <!-- Status Indicator -->
+                <div id="status-message" class="hidden p-4 rounded-lg mb-6 text-sm text-center font-medium bg-blue-100 text-blue-700">
+                    Application Ready.
+                </div>
+
+                <!-- Add New Item Form -->
+                <div class="bg-white shadow-xl rounded-xl p-6 lg:p-8 mb-10">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-6 border-b pb-3">Add New Inventory Item</h2>
+                    <form id="add-item-form" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        
+                        <input type="text" id="product-name" placeholder="Product Name (e.g., Widget X)" required
+                               class="col-span-1 md:col-span-2 p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 transition duration-150">
+                        
+                        <input type="number" id="quantity" placeholder="Quantity" min="0" required value="1"
+                               class="p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 transition duration-150">
+                        
+                        <button type="submit" id="add-item-btn"
+                                class="col-span-1 p-3 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition duration-150 active:scale-95 transform">
+                            Add Item
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Inventory List Table -->
+                <div class="bg-white shadow-xl rounded-xl p-6 lg:p-8">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-6 border-b pb-3 flex justify-between items-center">
+                        Current Stock
+                        <span id="item-count" class="text-sm font-medium text-gray-500">0 Items</span>
+                    </h2>
+                    
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-1/2 md:w-auto">Product Name</th>
+                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Stock</th>
+                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden sm:table-cell">Last Updated</th>
+                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inventory-list-body" class="bg-white divide-y divide-gray-200">
+                                <!-- Inventory items will be inserted here by JavaScript -->
+                                <tr id="loading-row"><td colspan="4" class="py-12 text-center text-gray-400">Loading inventory...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Empty State -->
+                    <div id="empty-state" class="hidden text-center py-12 text-gray-500">
+                        <svg class="mx-auto h-12 w-12 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10h16V7a2 2 0 00-2-2H6a2 2 0 00-2 2zm1 0h14M8 12h8m-4 4h4" />
+                        </svg>
+                        <h3 class="mt-2 text-sm font-medium text-gray-900">No Inventory Found</h3>
+                        <p class="mt-1 text-sm text-gray-500">Get started by adding a new product above.</p>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- Confirmation Modal Structure (Hidden by default) -->
+    <div id="confirmation-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 hidden" onclick="closeModal()">
+        <div class="bg-white p-6 rounded-lg shadow-2xl w-full max-w-sm mx-4" onclick="event.stopPropagation()">
+            <h3 class="text-lg font-bold text-gray-900" id="modal-title">Confirm Action</h3>
+            <p class="mt-2 text-sm text-gray-600" id="modal-message">Are you sure you want to proceed with this action?</p>
+            <div class="mt-4 flex justify-end space-x-3">
+                <button id="modal-cancel-btn" class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 transition duration-150">
+                    Cancel
+                </button>
+                <button id="modal-confirm-btn" class="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition duration-150">
+                    Confirm
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chat Widget Container -->
+    <div class="fixed bottom-6 right-6 z-40">
+        <!-- Chat Toggle Button -->
+        <button id="chat-toggle-btn" 
+                class="bg-blue-600 text-white w-14 h-14 rounded-full flex items-center justify-center shadow-lg hover:bg-blue-700 transition duration-300 transform active:scale-95 focus:outline-none focus:ring-4 focus:ring-blue-300">
+            <svg id="chat-open-icon" class="h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C5.353 15.397 6 14.28 6 13c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
+            <svg id="chat-close-icon" class="h-6 w-6 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+        </button>
+
+        <!-- Chat Window -->
+        <div id="chat-window" class="absolute bottom-16 right-0 bg-white rounded-lg shadow-2xl flex flex-col hidden overflow-hidden">
+            <!-- Chat Header -->
+            <div class="bg-blue-600 text-white p-3 font-semibold text-center flex justify-between items-center">
+                Inventory Bot <span class="text-xs opacity-75">v1.0</span>
+            </div>
+            
+            <!-- Messages Container -->
+            <div id="chat-messages" class="flex-grow p-4 space-y-4 overflow-y-auto">
+                <!-- Initial Bot Message -->
+                <div class="flex justify-start">
+                    <div class="bot-bubble">
+                        Hello! I'm your StockPilot assistant. I am connected to your n8n workflow for chat and data sync.
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Chat Input -->
+            <form id="chat-input-form" class="p-3 border-t border-gray-200">
+                <div class="flex space-x-2">
+                    <input type="text" id="chat-input" placeholder="Ask a question..." 
+                           class="flex-grow p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 transition duration-150 text-sm" required>
+                    <button type="submit" id="chat-send-btn"
+                            class="p-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition duration-150 active:scale-95 transform">
+                        <svg class="h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                        </svg>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+
+    <!-- Google Sheets Sync Script -->
+    <script>
+        let inventory = [];
+
+        const inventoryListBody = document.getElementById('inventory-list-body');
+        const emptyState = document.getElementById('empty-state');
+        const itemCountSpan = document.getElementById('item-count');
+        const statusMessage = document.getElementById('status-message');
+        const addItemForm = document.getElementById('add-item-form');
+        const addItemBtn = document.getElementById('add-item-btn');
+        
+        // --- N8N WEBHOOK CONFIGURATION ---
+        // 1. CHATBOT WEBHOOK (POST) - Used for sending messages and receiving responses.
+        const n8n_webhook_chat_url = 'https://moinarif9.app.n8n.cloud/webhook/80ac7d3e-48db-4085-bd46-ae62fda533ec/chat'; 
+        
+        // 2. INVENTORY SYNC WEBHOOKS (CRITICAL: REPLACE THESE PLACEHOLDERS)
+        // This is the GET endpoint URL from your n8n Read Workflow (fetches inventory)
+        const inventory_sync_read_url = 'YOUR_N8N_INVENTORY_READ_WEBHOOK_URL'; 
+        // This is the POST endpoint URL from your n8n Write Workflow (sends inventory changes)
+        const inventory_sync_write_url = 'YOUR_N8N_INVENTORY_WRITE_WEBHOOK_URL';
+        
+        const IS_N8N_CONFIGURED = inventory_sync_read_url.startsWith('http') && inventory_sync_write_url.startsWith('http');
+        
+        // --- UTILITY FUNCTIONS ---
+        function setStatus(message, isError = false) {
+            statusMessage.textContent = message;
+            statusMessage.className = `p-4 rounded-lg mb-6 text-sm text-center font-medium ${isError ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`;
+            statusMessage.classList.remove('hidden');
+        }
+
+        function hideStatus() {
+            statusMessage.classList.add('hidden');
+        }
+
+        function formatTimestamp(timestamp) {
+            if (!timestamp) return 'N/A';
+            return new Date(timestamp).toLocaleString();
+        }
+
+        // --- DATA SYNC FUNCTIONS (Replaced Local Storage) ---
+
+        /**
+         * Fetches inventory data from the n8n read webhook.
+         */
+        async function loadInventory() {
+            if (!IS_N8N_CONFIGURED) {
+                setStatus("ERROR: Inventory sync URLs are not configured. Using empty local array.", true);
+                inventory = [];
+                return;
+            }
+
+            setStatus("Syncing inventory from Google Sheets...", false);
+            try {
+                const response = await fetch(inventory_sync_read_url);
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! Status: ${response.status}`);
+                }
+
+                const data = await response.json();
+                
+                // Assuming your n8n workflow returns an array of objects
+                inventory = data.map(item => ({
+                    // Ensure numeric conversion and proper field names (adjust based on your sheet columns)
+                    id: item.id ? parseInt(item.id) : Date.now() + Math.random(), 
+                    name: item.name || 'Unknown Item',
+                    quantity: item.quantity ? parseInt(item.quantity) : 0,
+                    createdAt: item.createdAt || Date.now(),
+                    updatedAt: item.updatedAt || Date.now()
+                }));
+                
+                setStatus("Inventory synced successfully!", false);
+            } catch (e) {
+                console.error("Could not load inventory via n8n:", e);
+                setStatus(`Error loading data from Google Sheets: ${e.message}`, true);
+                inventory = []; // Fallback to empty if sync fails
+            }
+        }
+
+        /**
+         * Sends the current inventory array to the n8n write webhook.
+         */
+        async function saveInventory() {
+            if (!IS_N8N_CONFIGURED) {
+                setStatus("ERROR: Inventory sync write URL not configured. Data not saved remotely.", true);
+                return;
+            }
+
+            setStatus("Saving changes to Google Sheets...", false);
+            try {
+                addItemBtn.disabled = true; // Disable button during save
+
+                const response = await fetch(inventory_sync_write_url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    // Send the full current inventory state
+                    body: JSON.stringify({ inventory: inventory })
+                });
+
+                addItemBtn.disabled = false;
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! Status: ${response.status}`);
+                }
+                
+                const data = await response.json();
+                
+                if (data.status === 'success' || response.status === 200) {
+                     setStatus("Changes saved and synced to Google Sheets.", false);
+                } else {
+                    setStatus("Warning: Data sent, but n8n reported an issue. Check workflow logs.", true);
+                }
+                setTimeout(hideStatus, 2000); 
+
+            } catch (e) {
+                addItemBtn.disabled = false;
+                console.error("Could not save inventory via n8n:", e);
+                setStatus(`Error saving data to Google Sheets: ${e.message}`, true);
+            }
+        }
+
+        // --- RENDER FUNCTIONS ---
+        function createItemRow(item) {
+            const time = formatTimestamp(item.updatedAt);
+            const quantityClass = item.quantity < 10 ? 'bg-yellow-200 text-yellow-800' : 'bg-green-100 text-green-800';
+
+            return `
+                <tr id="item-row-${item.id}" class="hover:bg-gray-50 transition duration-150">
+                    <td class="px-4 py-4 whitespace-nowrap text-sm font-medium text-gray-900 truncate max-w-xs md:max-w-none">
+                        ${item.name}
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap">
+                        <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${quantityClass}">
+                            ${item.quantity}
+                        </span>
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap text-sm text-gray-500 hidden sm:table-cell">
+                        ${time}
+                    </td>
+                    <td class="px-4 py-4 whitespace-nowrap text-right text-sm font-medium space-x-2">
+                        <!-- Decrease Button -->
+                        <button data-id="${item.id}" data-action="decrease"
+                            class="text-blue-600 hover:text-blue-900 p-1 rounded-full hover:bg-blue-100 transition duration-150"
+                            title="Decrease Stock">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4" />
+                            </svg>
+                        </button>
+                        <!-- Increase Button -->
+                        <button data-id="${item.id}" data-action="increase"
+                            class="text-green-600 hover:text-green-900 p-1 rounded-full hover:bg-green-100 transition duration-150"
+                            title="Increase Stock">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                            </svg>
+                        </button>
+                        <!-- Delete Button -->
+                        <button data-id="${item.id}" data-action="delete"
+                            class="text-red-600 hover:text-red-900 p-1 rounded-full hover:bg-red-100 transition duration-150"
+                            title="Delete Item">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }
+
+        function renderInventory() {
+            let html = '';
+            
+            // Sort inventory by update time (most recent first)
+            inventory.sort((a, b) => b.updatedAt - a.updatedAt);
+
+            inventory.forEach(item => {
+                html += createItemRow(item);
+            });
+
+            // Update DOM
+            inventoryListBody.innerHTML = html;
+            itemCountSpan.textContent = `${inventory.length} ${inventory.length === 1 ? 'Item' : 'Items'}`;
+            
+            if (inventory.length === 0) {
+                emptyState.classList.remove('hidden');
+            } else {
+                emptyState.classList.add('hidden');
+            }
+        }
+
+        // --- CRUD LOGIC ---
+
+        addItemForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const nameInput = document.getElementById('product-name');
+            const quantityInput = document.getElementById('quantity');
+            
+            const name = nameInput.value.trim();
+            const quantity = Math.max(0, parseInt(quantityInput.value, 10)); 
+
+            if (!name || quantity < 0) {
+                setStatus("Please enter a valid product name and quantity.", true);
+                return;
+            }
+
+            try {
+                const newItem = {
+                    // Use a temporary unique ID until the sheet provides a definitive one
+                    id: Date.now(), 
+                    name: name,
+                    quantity: quantity,
+                    createdAt: Date.now(),
+                    updatedAt: Date.now()
+                };
+
+                inventory.push(newItem);
+                await saveInventory(); // Save to remote sheet
+                renderInventory();
+
+                nameInput.value = '';
+                quantityInput.value = '1';
+
+            } catch (error) {
+                setStatus(`Error adding item: ${error.message}`, true);
+                console.error("Add item error:", error);
+            }
+        });
+
+        inventoryListBody.addEventListener('click', async (e) => {
+            const button = e.target.closest('button[data-id]');
+            if (!button) return;
+
+            const id = parseInt(button.dataset.id);
+            const action = button.dataset.action;
+
+            if (!id || !action) return;
+
+            if (action === 'decrease' || action === 'increase') {
+                await updateQuantity(id, action);
+            } else if (action === 'delete') {
+                showConfirmationModal(id);
+            }
+        });
+
+        async function updateQuantity(id, action) {
+            const item = inventory.find(i => i.id === id);
+            if (!item) return;
+
+            if (action === 'increase') {
+                item.quantity += 1;
+            } else if (action === 'decrease') {
+                item.quantity = Math.max(0, item.quantity - 1);
+            }
+            item.updatedAt = Date.now();
+
+            await saveInventory();
+            renderInventory();
+        }
+
+        async function deleteItem(id) {
+            inventory = inventory.filter(i => i.id !== id);
+            await saveInventory();
+            renderInventory();
+        }
+
+
+        // --- MODAL LOGIC (UNCHANGED) ---
+        const modal = document.getElementById('confirmation-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalMessage = document.getElementById('modal-message');
+        const modalConfirmBtn = document.getElementById('modal-confirm-btn');
+        const modalCancelBtn = document.getElementById('modal-cancel-btn');
+
+        let itemIdToDelete = null;
+
+        function showConfirmationModal(id) {
+            itemIdToDelete = id;
+            const item = inventory.find(i => i.id === id);
+            const productName = item ? item.name : 'this item';
+            
+            modalTitle.textContent = "Confirm Deletion";
+            modalMessage.textContent = `Are you sure you want to delete the item "${productName}"? This action cannot be undone.`;
+            
+            modalConfirmBtn.textContent = 'Delete';
+            modalConfirmBtn.className = 'px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition duration-150';
+            
+            modal.classList.remove('hidden');
+        }
+
+        function closeModal() {
+            modal.classList.add('hidden');
+            itemIdToDelete = null;
+        }
+
+        modalConfirmBtn.addEventListener('click', async () => {
+            if (itemIdToDelete) {
+                try {
+                    await deleteItem(itemIdToDelete);
+                    setStatus("Item deleted successfully and synced!", false);
+                    setTimeout(hideStatus, 2000); 
+                } catch (error) {
+                    setStatus(`Error deleting item: ${error.message}`, true);
+                    console.error("Delete item error:", error);
+                } finally {
+                    closeModal();
+                }
+            }
+        });
+
+        modalCancelBtn.addEventListener('click', closeModal);
+
+        window.closeModal = closeModal;
+
+        // --- CHATBOT LOGIC (Uses original webhook) ---
+        const chatWindow = document.getElementById('chat-window');
+        const chatToggleBtn = document.getElementById('chat-toggle-btn');
+        const chatOpenIcon = document.getElementById('chat-open-icon');
+        const chatCloseIcon = document.getElementById('chat-close-icon');
+        const chatInputForm = document.getElementById('chat-input-form');
+        const chatInput = document.getElementById('chat-input');
+        const chatMessagesContainer = document.getElementById('chat-messages');
+
+
+        chatToggleBtn.addEventListener('click', () => {
+            const isHidden = chatWindow.classList.toggle('hidden');
+            chatOpenIcon.classList.toggle('hidden', !isHidden);
+            chatCloseIcon.classList.toggle('hidden', isHidden);
+            if (!isHidden) {
+                scrollToBottom();
+            }
+        });
+
+        function addMessageToChat(text, sender) {
+            const messageWrapper = document.createElement('div');
+            messageWrapper.className = `flex ${sender === 'user' ? 'justify-end' : 'justify-start'}`;
+
+            const messageBubble = document.createElement('div');
+            messageBubble.className = `chat-bubble ${sender === 'user' ? 'user-bubble' : 'bot-bubble'}`;
+            messageBubble.textContent = text;
+            
+            messageWrapper.appendChild(messageBubble);
+            chatMessagesContainer.appendChild(messageWrapper);
+            scrollToBottom();
+        }
+
+        function scrollToBottom() {
+            chatMessagesContainer.scrollTop = chatMessagesContainer.scrollHeight;
+        }
+
+        /**
+         * Sends the user message and inventory data to the n8n chat webhook.
+         */
+        async function sendMessageToChatbot(userMessage) {
+            
+            if (!n8n_webhook_chat_url.startsWith('http')) {
+                const botReply = "ERROR: The n8n chat webhook URL is not set correctly.";
+                setTimeout(() => addMessageToChat(botReply, 'bot'), 500);
+                chatInput.disabled = false;
+                document.getElementById('chat-send-btn').disabled = false;
+                chatInput.focus();
+                return;
+            }
+
+            chatInput.disabled = true;
+            document.getElementById('chat-send-btn').disabled = true;
+
+            try {
+                // Show a typing indicator (optional, but good UX)
+                addMessageToChat('...', 'bot');
+                const tempIndicator = chatMessagesContainer.lastChild;
+
+                const response = await fetch(n8n_webhook_chat_url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    // Send the user message and the full current inventory list as context
+                    body: JSON.stringify({
+                        message: userMessage,
+                        inventory_data: inventory 
+                    }),
+                });
+                
+                // Remove typing indicator
+                chatMessagesContainer.removeChild(tempIndicator);
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const data = await response.json();
+                
+                const botReply = data.reply || data.response || `Received a response from n8n, but couldn't find a 'reply' or 'response' field. Raw response: ${JSON.stringify(data)}`;
+                
+                addMessageToChat(botReply, 'bot');
+
+            } catch (error) {
+                // Remove any lingering temporary indicator before showing error
+                if (chatMessagesContainer.lastChild && chatMessagesContainer.lastChild.textContent === '...') {
+                     chatMessagesContainer.removeChild(chatMessagesContainer.lastChild);
+                }
+                console.error("Chatbot API Error:", error);
+                addMessageToChat(`Error connecting to chatbot: ${error.message}. Please check the n8n webhook URL and workflow logs.`, 'bot');
+            } finally {
+                chatInput.disabled = false;
+                document.getElementById('chat-send-btn').disabled = false;
+                chatInput.focus();
+            }
+        }
+
+        /**
+         * Handles the sending of a message.
+         */
+        chatInputForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const message = chatInput.value.trim();
+            if (!message) return;
+
+            // 1. Add user message to chat
+            addMessageToChat(message, 'user');
+            
+            // 2. Clear input
+            chatInput.value = '';
+            
+            // 3. Send message to n8n webhook
+            sendMessageToChatbot(message);
+        });
+
+        // --- INITIALIZATION ---
+        window.onload = async function() {
+            await loadInventory();
+            renderInventory();
+        }
+
+    </script>
+</body>
+</html>
